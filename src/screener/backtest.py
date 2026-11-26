@@ -82,17 +82,26 @@ def _decile(values: list[float], percentile: float) -> float | None:
 def make_decision(signals: dict[str, Signal], held, *,
                   n: int = PORTFOLIO_SIZE, q_min: float = 70.0,
                   exit_percentile: float = EXIT_PERCENTILE,
-                  traded_this_month: set[str] | None = None) -> tuple[list[str], list[str]]:
+                  traded_this_month: set[str] | None = None,
+                  keep_if_rank: int | None = None,
+                  events: list[dict] | None = None) -> tuple[list[str], list[str]]:
     """Return ``(target, exits)`` for one month.
 
     Exits run first so the target is built from what is left plus free slots —
     building the target from the ranking alone lets a held name outside the top
     ``n`` occupy a slot without being counted, and the book grows past ``n``.
+
+    ``keep_if_rank`` is the arm that says "do not sell a name that would be
+    bought again": when the forecast-cut exit fires but the name still ranks in
+    the top ``keep_if_rank`` of the pool, it stays. Quality loss is never
+    softened. ``events`` collects one dict per exit decision for diagnostics.
     """
     traded = traded_this_month or set()
     pool = {t: s for t, s in signals.items()
             if s.eligible and s.score is not None and (s.quality or 0) >= q_min}
     eps_cut = _decile([s.rev3 for s in pool.values() if s.rev3 is not None], exit_percentile)
+    rank_of = {t: i + 1 for i, t in enumerate(
+        sorted(pool, key=lambda t: -(pool[t].score or 0.0)))}
 
     exits: list[str] = []
     for ticker in held:
@@ -103,10 +112,23 @@ def make_decision(signals: dict[str, Signal], held, *,
             continue                                  # no data is not a sell signal
         if (signal.quality or 0) < q_min:
             exits.append(ticker)
+            if events is not None:
+                events.append({"ticker": ticker, "reason": "sito", "rank": rank_of.get(ticker),
+                               "rev3": signal.rev3})
             continue
         if (eps_cut is not None and signal.rev3 is not None and signal.rev3 <= eps_cut
                 and (signal.rev1 is None or signal.rev1 <= 0)):
+            rank = rank_of.get(ticker)
+            if keep_if_rank is not None and rank is not None and rank <= keep_if_rank:
+                # reguła „nie sprzedawaj, jeśli i tak wróciłaby do książki"
+                if events is not None:
+                    events.append({"ticker": ticker, "reason": "cięcie prognoz — zatrzymana",
+                                   "rank": rank, "rev3": signal.rev3})
+                continue
             exits.append(ticker)
+            if events is not None:
+                events.append({"ticker": ticker, "reason": "cięcie prognoz", "rank": rank,
+                               "rev3": signal.rev3})
 
     remaining = [t for t in held if t not in exits]
     free_slots = max(0, n - len(remaining))
@@ -150,7 +172,9 @@ def run_backtest(signals: dict[str, dict[str, Signal]], prices: dict[str, dict[s
                  contrib: float = 1000.0, n: int = PORTFOLIO_SIZE,
                  lam: float = VALUATION_LAMBDA, q_min: float = 70.0,
                  exit_percentile: float = EXIT_PERCENTILE,
-                 allocation: str = "prop", skip_smallest: bool = True) -> Result:
+                 allocation: str = "prop", skip_smallest: bool = True,
+                 keep_if_rank: int | None = None,
+                 events: list[dict] | None = None) -> Result:
     """Run the strategy month by month and return the book's history."""
     foreign = foreign or set()
     acc = Account(costs=costs or Costs())
@@ -164,7 +188,8 @@ def run_backtest(signals: dict[str, dict[str, Signal]], prices: dict[str, dict[s
         acc.contribute(contrib)
 
         target, exits = make_decision(month_signals, acc.positions.keys(),
-                                      n=n, q_min=q_min, exit_percentile=exit_percentile)
+                                      n=n, q_min=q_min, exit_percentile=exit_percentile,
+                                      keep_if_rank=keep_if_rank, events=events)
         for ticker in exits:
             acc.sell(ticker, month_prices.get(ticker, 0.0), ticker in foreign)
 

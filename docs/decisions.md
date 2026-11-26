@@ -30,6 +30,7 @@ disjoint 12-month blocks.
 | **No trailing stop** | 20% / 25% / 30% / 35% from the high | in the drawdown block the stop *deepened* the loss (−20.0% against −12.6%): it sold after the fall and the names rebounded |
 | **No relative stop vs the index** | 10% / 15% / 20% / 30% under the benchmark | better Sharpe but it does not lengthen holding while a swap rule is active; with swaps off, a fundamental exit beat it on the block grid (Sharpe 1.60 vs 1.21) |
 | **No minimum holding period** | 6-month lock | Sharpe +0.05, return −4.5 pp, 68 sales instead of 42 |
+| **Sell on a forecast cut even when the name still ranks high** | keep the name if it is still in the top 6 (and top 10) of the pool | five forecast-cut exits in 48 months, one of them a top-6 name (FICO, ranks 4 and 3 twice). Sparing it cost **3.0 pp a year** (37,0% → 34,0% TWR) and 7 956 zł of the final book, with the drawdown unchanged at −13,7%. The top-10 variant is identical to the top-6 one, so a wider window spares nobody else |
 
 ## Overlays
 

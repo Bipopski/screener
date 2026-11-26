@@ -119,3 +119,32 @@ def test_decision_does_not_rebuy_what_it_just_sold():
     target, exits = make_decision(signals, {"A"}, n=2, q_min=70.0)
     assert exits == ["A"]
     assert target == ["B"]
+
+
+def test_keep_if_rank_spares_a_top_name_from_the_forecast_exit():
+    """The arm "do not sell what would be bought again": rank 1 is spared, rank 10 is not."""
+    good = {f"G{i}": Signal(score=50.0 - i, quality=100.0, rev3=0.10, rev1=0.02)
+            for i in range(9)}
+    pool = {**good, "X": Signal(score=90.0, quality=100.0, rev3=-0.20, rev1=-0.01)}
+    target, exits = make_decision(pool, {"X", "G0"}, n=2, keep_if_rank=1)
+    assert exits == [] and "X" in target
+
+    pool2 = {**good, "Y": Signal(score=1.0, quality=100.0, rev3=-0.20, rev1=-0.01)}
+    _, exits2 = make_decision(pool2, {"Y"}, n=2, keep_if_rank=1)
+    assert exits2 == ["Y"]
+
+
+def test_keep_if_rank_never_softens_the_quality_exit():
+    pool = {"A": Signal(score=99.0, quality=0.0, rev3=0.10, rev1=0.10)}
+    _, exits = make_decision(pool, {"A"}, n=6, keep_if_rank=6)
+    assert exits == ["A"]
+
+
+def test_events_record_the_reason_and_rank():
+    good = {f"G{i}": Signal(score=50.0 - i, quality=100.0, rev3=0.10, rev1=0.02)
+            for i in range(9)}
+    pool = {**good, "X": Signal(score=90.0, quality=100.0, rev3=-0.20, rev1=-0.01)}
+    ev: list[dict] = []
+    make_decision(pool, {"X"}, n=2, keep_if_rank=1, events=ev)
+    assert ev and ev[0]["ticker"] == "X" and "zatrzymana" in ev[0]["reason"]
+    assert ev[0]["rank"] == 1
